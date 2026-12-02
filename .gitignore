@@ -1,0 +1,9 @@
+# Les classeurs et les fiches portent des données nominatives : jamais dans ce dépôt public.
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.docx
+*.zip
+!modele/*.docx
+.DS_Store
