@@ -193,7 +193,8 @@
       if (!b.niveaux[niv]) throw new Error('Niveau « ' + niv + ' » absent de Ref_Niveaux (UE ' + ident + ').');
       if (!b.blocs[bloc]) throw new Error('Bloc « ' + bloc + ' » absent de Ref_Blocs_maquette (UE ' + ident + ').');
       var n = b.niveaux[niv];
-      var entete = b.texte('entete_fiche', { id: ident, libelle: libelle, niveau: niv, semestre: sem });
+      var entete = b.texte('entete_fiche', { id: ident, libelle: libelle, niveau: niv, semestre: sem,
+        titre: val(ue['Titre de la fiche']) || ident + ' ' + libelle, numero: val(ue['N° UE']) });
 
       remplir(doc, '§ENTETE§', entete);
       remplir(doc, '§LIBELLE§', b.texte('libelle_ue', { libelle: libelle }));
@@ -221,8 +222,9 @@
 
       remplirLignes(doc, '§CCODE§', comps.length ? comps : [null], function (tr, c) {
         if (!c) return;
-        remplir(tr, '§CCODE§', val(c.Code_competence));
-        remplir(tr, '§CLIB§', val(c['Libellé de la composante (RNCP 38185)']));
+        remplir(tr, '§CCODE§', val(c.Code_bloc) || val(c.Code_competence));
+        remplir(tr, '§CLIB§', val(c['Libellé du bloc (RNCP 38185)'])
+          || val(c['Libellé de la composante (RNCP 38185)']));
         var ind = val(c['Indicateurs du comité au niveau visé']);
         remplir(tr, '§CIND§', ind ? ind.split('\n').filter(function (x) { return x.trim(); })
           : b.texte('indicateur_absent', {}));

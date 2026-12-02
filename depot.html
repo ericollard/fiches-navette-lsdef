@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dépôt des fiches complétées</title>
+<link rel="stylesheet" href="commun.css">
+</head>
+<body>
+
+<header><div class="centre">
+  <a class="retour" href="index.html">Boîte à outils NOF 27</a>
+  <h1>Dépôt des fiches complétées</h1>
+  <p>Lire les fiches navette retournées, les contrôler et constituer la base intermédiaire, avant relecture.</p>
+</div></header>
+
+<main class="centre">
+
+  <section>
+    <h2><span class="num">i</span>Ce que fait cette page</h2>
+    <p class="aide" style="margin:0">La page lit chaque fiche Word complétée par une équipe, en extrait le
+      contenu (situations, MCCC, séances, équipe, point IA, indisponibilités, validation) et le confronte
+      à la base principale. Elle produit un classeur, la <b>base intermédiaire</b>, où chaque valeur attend
+      une décision de relecture. <b>La base principale n'est jamais modifiée ici.</b> Tout se passe dans
+      votre navigateur : aucun fichier n'est envoyé.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">1</span>Choisir la base principale</h2>
+    <p class="aide">Le classeur de base NOF 27, celui qui a servi à produire les fiches. Il sert de référence
+      pour les contrôles : maquette, compétences, valeurs en vigueur.</p>
+    <div class="depot" id="depotBase">
+      <strong>Déposez ici la base principale</strong>
+      <span>ou cliquez pour la choisir. Fichier .xlsx.</span>
+    </div>
+    <input type="file" id="fichierBase" accept=".xlsx,.xlsm">
+    <p class="etat" id="etatBase"></p>
+  </section>
+
+  <section>
+    <h2><span class="num">2</span>Reprendre la base intermédiaire <span class="optionnel">(facultatif)</span></h2>
+    <p class="aide">Au premier dépôt, passez cette étape. Ensuite, redéposez ici la base intermédiaire
+      téléchargée la fois précédente : les nouvelles fiches s'y ajoutent, et les décisions déjà portées
+      sur les autres UE sont conservées.</p>
+    <div class="depot" id="depotInter">
+      <strong>Déposez ici la base intermédiaire précédente</strong>
+      <span>ou cliquez pour la choisir. Fichier .xlsx commençant par Base_intermediaire.</span>
+    </div>
+    <input type="file" id="fichierInter" accept=".xlsx">
+    <p class="etat" id="etatInter"></p>
+  </section>
+
+  <section>
+    <h2><span class="num">3</span>Déposer les fiches complétées</h2>
+    <p class="aide">Une ou plusieurs fiches navette, au format Word .docx, telles que les équipes les ont
+      renvoyées. Une fiche plus récente d'une même UE remplace la précédente ; un fichier déjà déposé à
+      l'identique est ignoré.</p>
+    <div class="depot" id="depotFiches">
+      <strong>Déposez ici les fiches complétées</strong>
+      <span>ou cliquez pour les choisir. Plusieurs fichiers .docx à la fois.</span>
+    </div>
+    <input type="file" id="fichierFiches" accept=".docx" multiple>
+    <p class="etat" id="etatFiches"></p>
+    <div class="actions">
+      <button id="btnAnalyser" disabled>Analyser et ajouter les fiches</button>
+    </div>
+    <div class="barre"><i id="jauge"></i></div>
+  </section>
+
+  <section id="blocResultat" class="cache">
+    <h2><span class="num">4</span>Lire le résultat des contrôles</h2>
+    <p class="aide">Une ligne par fiche déposée. Ouvrez une fiche pour lire ses alertes. Les alertes
+      <span class="badge b-bloq">Bloquant</span> appellent une correction ou un renvoi à l'équipe,
+      les <span class="badge b-verif">À vérifier</span> un coup d'œil du relecteur, les
+      <span class="badge b-disc">À discuter</span> une décision du comité.</p>
+    <div class="grille" id="cartes"></div>
+    <div id="liste"></div>
+    <div class="actions">
+      <button id="btnTelecharger">Télécharger la base intermédiaire</button>
+      <span class="etat" id="etatTelechargement"></span>
+    </div>
+    <div class="avis">
+      <p><b>Et ensuite.</b> Transmettez la base intermédiaire aux relecteurs par la messagerie de
+        l'établissement, jamais par un site public. La feuille <b>Lisez-moi</b> du classeur explique la relecture.</p>
+      <p>Conservez ce fichier : vous le redéposerez à l'étape 2 lors du prochain envoi de fiches.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="centre">
+  <p>Traitement entièrement local. Aucune donnée ne quitte votre navigateur.</p>
+</footer>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="extracteur.js"></script>
+<script>
+(function () {
+  'use strict';
+  var base = null, nomBase = '', inter = null, fiches = [], resultats = [];
+  function $(id) { return document.getElementById(id); }
+  function etat(el, txt, classe) { el.textContent = txt; el.className = 'etat' + (classe ? ' ' + classe : ''); }
+  function echapper(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function aujourdHui() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function zone(idZone, idInput, rappel) {
+    var z = $(idZone), inp = $(idInput);
+    z.addEventListener('click', function () { inp.click(); });
+    ['dragenter', 'dragover'].forEach(function (t) { z.addEventListener(t, function (e) { e.preventDefault(); z.classList.add('survol'); }); });
+    ['dragleave', 'drop'].forEach(function (t) { z.addEventListener(t, function (e) { e.preventDefault(); z.classList.remove('survol'); }); });
+    z.addEventListener('drop', function (e) { rappel(Array.prototype.slice.call(e.dataTransfer.files)); });
+    inp.addEventListener('change', function (e) { rappel(Array.prototype.slice.call(e.target.files)); inp.value = ''; });
+  }
+  function lireClasseur(f) {
+    return f.arrayBuffer().then(function (buf) { return XLSX.read(buf, { type: 'array' }); });
+  }
+  function pret() {
+    $('btnAnalyser').disabled = !(base && fiches.length);
+    $('btnAnalyser').textContent = fiches.length ? 'Analyser et ajouter ' + fiches.length + ' fiche' + (fiches.length > 1 ? 's' : '') : 'Analyser et ajouter les fiches';
+  }
+
+  zone('depotBase', 'fichierBase', function (fs) {
+    var f = fs[0]; if (!f) return;
+    etat($('etatBase'), 'Lecture de ' + f.name + '…');
+    lireClasseur(f).then(function (c) {
+      base = NOF27X.lireBase(c); nomBase = f.name;
+      etat($('etatBase'), f.name + ' : ' + Object.keys(base.UE).length + ' UE lues.', 'ok');
+      pret();
+    }).catch(function (e) { base = null; etat($('etatBase'), 'Lecture impossible : ' + e.message, 'err'); pret(); });
+  });
+  zone('depotInter', 'fichierInter', function (fs) {
+    var f = fs[0]; if (!f) return;
+    lireClasseur(f).then(function (c) {
+      inter = NOF27X.lireIntermediaire(c);
+      var act = inter.Registre_fiches.filter(function (r) { return String(r.Statut) === 'Active'; }).length;
+      etat($('etatInter'), f.name + ' : ' + inter.Registre_fiches.length + ' fiche(s) au registre, dont ' + act + ' active(s). Les nouvelles fiches s\'y ajouteront.', 'ok');
+    }).catch(function (e) { inter = null; etat($('etatInter'), 'Lecture impossible : ' + e.message, 'err'); });
+  });
+  zone('depotFiches', 'fichierFiches', function (fs) {
+    var docx = fs.filter(function (f) { return /\.docx$/i.test(f.name); });
+    var autres = fs.length - docx.length;
+    docx.forEach(function (f) {
+      if (!fiches.some(function (g) { return g.name === f.name && g.size === f.size; })) fiches.push(f);
+    });
+    etat($('etatFiches'), fiches.length + ' fiche(s) prête(s) : ' + fiches.map(function (f) { return f.name; }).join(' ; ')
+      + (autres ? '. ' + autres + ' fichier(s) ignoré(s), qui ne sont pas au format .docx.' : ''), autres ? 'err' : 'ok');
+    pret();
+  });
+
+  $('btnAnalyser').addEventListener('click', function () {
+    if (!base || !fiches.length) return;
+    var bi = inter || NOF27X.baseVide(), date = aujourdHui();
+    var lot = fiches.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    $('btnAnalyser').disabled = true;
+    resultats = [];
+    lot.reduce(function (ch, f, i) {
+      return ch.then(function () {
+        return f.arrayBuffer().then(function (buf) {
+          return NOF27X.empreinte(buf).then(function (h) { return NOF27X.ajouter(bi, buf, f.name, h, base, date); });
+        }).then(function (r) { r.fichier = f.name; resultats.push(r); })
+          .catch(function (e) { resultats.push({ fichier: f.name, erreur: e.message }); })
+          .then(function () { $('jauge').style.width = Math.round(100 * (i + 1) / lot.length) + '%'; });
+      });
+    }, Promise.resolve()).then(function () {
+      inter = bi; fiches = [];
+      etat($('etatFiches'), resultats.length + ' fiche(s) traitée(s). Vous pouvez en déposer d\'autres, elles s\'ajouteront à la même base intermédiaire.', 'ok');
+      pret(); afficher(bi);
+    });
+  });
+
+  function badge(n, cls, mot) { return n ? '<span class="badge ' + cls + '">' + n + ' ' + mot + '</span> ' : ''; }
+  function afficher(bi) {
+    var actives = bi.Registre_fiches.filter(function (r) { return String(r.Statut) === 'Active'; });
+    var nUE = Object.keys(base.UE).length;
+    var bloq = actives.filter(function (r) { return +r.Bloquants > 0; }).length;
+    var cartes = [[actives.length + ' / ' + nUE, 'UE dont la fiche est déposée'],
+      [actives.length - bloq, 'fiches sans alerte bloquante'], [bloq, 'fiches à corriger ou renvoyer']];
+    $('cartes').innerHTML = cartes.map(function (c) { return '<div class="carte"><b>' + c[0] + '</b><span>' + c[1] + '</span></div>'; }).join('');
+    var h = '';
+    resultats.forEach(function (r) {
+      if (r.erreur) { h += '<details open><summary><b>' + echapper(r.fichier) + '</b> <span class="badge b-bloq">Illisible</span></summary><ul><li>' + echapper(r.erreur) + '</li></ul></details>'; return; }
+      if (r.ignoree) { h += '<details><summary><b>' + echapper(r.fichier) + '</b> <span class="badge b-gris">Ignorée</span></summary><ul><li>' + echapper(r.raison) + '</li></ul></details>'; return; }
+      var C = r.controles, n = function (x) { return C.filter(function (c) { return c.resultat === x; }).length; };
+      var tete = '<b>' + echapper(r.idFiche + ' · ' + (r.id || 'UE non reconnue')) + '</b> ' + echapper(r.titre ? '· ' + r.titre : '') + ' '
+        + (n('Bloquant') + n('À vérifier') + n('À discuter') ? badge(n('Bloquant'), 'b-bloq', 'bloquant' + (n('Bloquant') > 1 ? 's' : ''))
+          + badge(n('À vérifier'), 'b-verif', 'à vérifier') + badge(n('À discuter'), 'b-disc', 'à discuter') : '<span class="badge b-ok">Aucune alerte</span>')
+        + (r.remplacees.length ? ' <span class="badge b-gris">remplace ' + r.remplacees.join(', ') + '</span>' : '');
+      var corps = C.filter(function (c) { return c.resultat !== 'OK'; }).map(function (c) {
+        var cls = c.resultat === 'Bloquant' ? 'b-bloq' : (c.resultat === 'À vérifier' ? 'b-verif' : 'b-disc');
+        return '<li><span class="badge ' + cls + '">' + c.code + '</span> ' + echapper(c.constat) + ' <i style="color:var(--gris)">' + echapper(c.qui) + '</i></li>';
+      }).join('');
+      var x = r.extrait;
+      var lu = '<li style="color:var(--gris)">Lu dans la fiche : ' + x.situations.length + ' situation(s), ' + x.mccc.length + ' ligne(s) de MCCC, ' + x.seances.length + ' séance(s). Fichier : ' + echapper(r.fichier) + '</li>';
+      h += '<details' + (n('Bloquant') ? ' open' : '') + '><summary>' + tete + '</summary><ul>' + corps + lu + '</ul></details>';
+    });
+    $('liste').innerHTML = h;
+    $('blocResultat').classList.remove('cache');
+  }
+
+  $('btnTelecharger').addEventListener('click', function () {
+    if (!inter) return;
+    var data = NOF27X.ecrire(inter, nomBase, aujourdHui());
+    var blob = new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'Base_intermediaire_NOF27_' + aujourdHui() + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    etat($('etatTelechargement'), 'Fichier enregistré dans vos téléchargements : ' + a.download, 'ok');
+  });
+})();
+</script>
+</body>
+</html>

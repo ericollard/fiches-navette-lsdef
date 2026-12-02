@@ -1,9 +1,36 @@
-# Générateur de fiches navette UE, LSDEF NOF 27
+# Boîte à outils NOF 27, LSDEF
 
-Outil en ligne qui produit les fiches navette des unités d'enseignement de la licence
-Sciences de l'éducation et de la formation, nouvelle offre de formation 2027.
+Outils en ligne pour produire, recueillir et vérifier les fiches navette des unités
+d'enseignement de la licence Sciences de l'éducation et de la formation, nouvelle offre de
+formation 2027.
 
-**Adresse de l'outil : `https://ericollard.github.io/fiches-navette-lsdef/`**
+**Adresse de la boîte à outils : `https://ericollard.github.io/fiches-navette-lsdef/`**
+
+La page d'accueil (`index.html`) présente le circuit de travail et donne accès à chaque outil :
+
+| Outil | Page | Rôle |
+|---|---|---|
+| 1. Produire les fiches navette | `generateur.html` | une fiche Word par UE, depuis la base principale |
+| 2. Déposer les fiches complétées | `depot.html` | extraction, contrôles K1 à K9, base intermédiaire |
+| 3. Relire et décider | dans Excel | feuilles `Controles` et `Transit` de la base intermédiaire |
+| 4. Intégrer dans la base principale | à venir | report des valeurs décidées, journal des modifications |
+| 5. Préparer la campagne suivante | à venir | fiches préremplies avec cases Inchangé, Modifié, À discuter |
+
+Le générateur, autrefois servi par `index.html`, est désormais à l'adresse
+`https://ericollard.github.io/fiches-navette-lsdef/generateur.html` ; la page d'accueil y mène.
+
+## L'outil de dépôt des fiches complétées
+
+`depot.html` reçoit la base principale, éventuellement la base intermédiaire précédente, et
+les fiches Word retournées. Il repère chaque tableau de la fiche par le libellé de sa première
+cellule, non par son rang, et lit les cases à cocher comme contrôles de formulaire. Il produit
+`Base_intermediaire_NOF27_AAAA-MM-JJ.xlsx`, dont les feuilles `Situations`, `MCCC`, `Seances`
+reprennent exactement les colonnes de la base principale. La base principale n'est jamais
+modifiée par cet outil. Le code est dans `extracteur.js`.
+
+Une seule fiche active par UE : une fiche plus récente remplace la précédente, qui reste au
+registre avec le statut « Remplacée ». Un fichier déjà déposé à l'identique (même empreinte
+SHA-256) est ignoré.
 
 Cette adresse s'affiche dans `Settings` puis `Pages` une fois la publication activée.
 C'est celle-là qu'il faut communiquer aux collègues.
@@ -22,8 +49,11 @@ page chargée, elle fonctionne même sans connexion.
 
 | Fichier | Rôle |
 |---|---|
-| `index.html` | la page, son interface et sa logique d'affichage |
+| `index.html` | la page d'accueil de la boîte à outils |
+| `generateur.html` | la page du générateur, son interface et sa logique d'affichage |
 | `generateur.js` | le cœur du générateur, commun à cette page et au programme Python de référence |
+| `depot.html`, `extracteur.js` | l'outil de dépôt des fiches complétées et son moteur d'extraction et de contrôle |
+| `commun.css` | la feuille de style commune aux pages de la boîte à outils |
 | `modele/Fiche_navette_modele_balise.docx` | le modèle de fiche, balisé, modifications suivies acceptées |
 | `vendor/` | les deux bibliothèques employées, SheetJS pour lire le classeur et JSZip pour écrire les fichiers Word |
 
