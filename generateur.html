@@ -232,13 +232,17 @@
   function resumer() {
     var ues = base.feuilles.UE.filter(function (u) { return v(u.ID_UE); });
     var comps = base.feuilles.Competences_UE;
+    /* Depuis la base v7, la feuille Competences_UE porte une ligne par bloc, colonne
+       Code_bloc ; les versions antérieures portaient une ligne par composante, colonne Code_BC. */
+    var codeBloc = function (c) { return v(c.Code_bloc) || v(c.Code_BC); };
+    var parBloc = comps.some(function (c) { return v(c.Code_bloc); });
     var sansInd = comps.filter(function (c) {
       return !v(c['Indicateurs du comité au niveau visé']);
     }).length;
     var cartes = [
       [ues.length, 'unités d\'enseignement'],
       [base.feuilles.EC.length, 'éléments constitutifs'],
-      [comps.length, 'rattachements de composante'],
+      [comps.length, parBloc ? 'rattachements de bloc' : 'rattachements de composante'],
       [base.feuilles.Seances.length, 'séances préremplies'],
       [base.feuilles.MCCC.length, 'épreuves reprises'],
       [base.feuilles.Annexe_organisation_anterieure.length, 'annexes d\'organisation']
@@ -249,24 +253,25 @@
 
     var h = tableau('Répartition par semestre', 'Semestre', compter(ues, 'Semestre'));
     h += tableau('Régimes de préremplissage', 'Régime', compter(ues, 'Régime de préremplissage'));
-    h += tableau('Composantes rattachées par bloc', 'Bloc', compter(comps, 'Code_BC'));
+    h += tableau(parBloc ? 'UE rattachées par bloc' : 'Composantes rattachées par bloc', 'Bloc',
+      compter(comps.map(function (c) { return { b: codeBloc(c) }; }), 'b'));
     $('tableaux').innerHTML = h;
 
     var avis = [];
     if (sansInd) {
-      avis.push('<p><b>' + sansInd + ' rattachement(s) de composante sans indicateur arrêté par le '
-        + 'comité.</b> Ces composantes figureront tout de même dans les fiches, avec la mention '
+      avis.push('<p><b>' + sansInd + ' rattachement(s) ' + (parBloc ? 'de bloc' : 'de composante')
+        + ' sans indicateur arrêté par le comité.</b> Ces ' + (parBloc ? 'blocs' : 'composantes') + ' figureront tout de même dans les fiches, avec la mention '
         + 'prévue dans la feuille Ref_Textes, afin que le manque reste visible.</p>');
     }
     var rattaches = {};
-    comps.forEach(function (c) { rattaches[v(c.Code_BC)] = true; });
+    comps.forEach(function (c) { rattaches[codeBloc(c)] = true; });
     var refBlocs = base.feuilles.Ref_Blocs_RNCP || [];
     var orphelins = refBlocs.map(function (l) { return v(l.Code_BC); })
       .filter(function (bloc) { return bloc && !rattaches[bloc]; });
     if (orphelins.length) {
-      avis.push('<p><b>Bloc(s) du référentiel sans aucune composante rattachée :</b> '
+      avis.push('<p><b>Bloc(s) du référentiel rattaché(s) à aucune UE :</b> '
         + orphelins.map(echapper).join(', ')
-        + '. Aucune fiche ne portera de composante de ce bloc.</p>');
+        + '. Aucune fiche ne portera ce bloc.</p>');
     }
 
     var ectsHorsNorme = compter(ues, 'Semestre').filter(function (p) {
