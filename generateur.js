@@ -146,6 +146,30 @@
     });
   }
 
+  function idsPermUniques(doc) {
+    // Les lignes clonées emportent leurs plages modifiables : il faut en
+    // renuméroter les bornes, sans quoi Word voit plusieurs plages de même
+    // identifiant et n'en ouvre aucune.
+    var n = 800000, pile = [], liste = [];
+    (function parcourir(noeud) {
+      for (var e = noeud.firstChild; e; e = e.nextSibling) {
+        if (e.nodeType !== 1) continue;
+        var nom = e.localName || String(e.nodeName).replace(/^.*:/, '');
+        if (nom === 'permStart' || nom === 'permEnd') liste.push([nom, e]);
+        parcourir(e);
+      }
+    })(doc);
+    liste.forEach(function (x) {
+      if (x[0] === 'permStart') {
+        n += 1;
+        x[1].setAttributeNS(W, 'w:id', String(n));
+        pile.push(n);
+      } else if (pile.length) {
+        x[1].setAttributeNS(W, 'w:id', String(pile.pop()));
+      }
+    });
+  }
+
   function idsUniques(doc) {
     var n = 900000;
     els(doc, W, 'sdtPr').forEach(function (pr) {
@@ -193,8 +217,8 @@
       if (!b.niveaux[niv]) throw new Error('Niveau « ' + niv + ' » absent de Ref_Niveaux (UE ' + ident + ').');
       if (!b.blocs[bloc]) throw new Error('Bloc « ' + bloc + ' » absent de Ref_Blocs_maquette (UE ' + ident + ').');
       var n = b.niveaux[niv];
-      var entete = b.texte('entete_fiche', { id: ident, libelle: libelle, niveau: niv, semestre: sem,
-        titre: val(ue['Titre de la fiche']) || ident + ' ' + libelle, numero: val(ue['N° UE']) });
+      var entete = b.texte('entete_fiche', { id: ident, libelle: libelle, niveau: niv,
+                                             semestre: sem, titre: val(ue['Titre de la fiche']) });
 
       remplir(doc, '§ENTETE§', entete);
       remplir(doc, '§LIBELLE§', b.texte('libelle_ue', { libelle: libelle }));
@@ -222,9 +246,9 @@
 
       remplirLignes(doc, '§CCODE§', comps.length ? comps : [null], function (tr, c) {
         if (!c) return;
-        remplir(tr, '§CCODE§', val(c.Code_bloc) || val(c.Code_competence));
-        remplir(tr, '§CLIB§', val(c['Libellé du bloc (RNCP 38185)'])
-          || val(c['Libellé de la composante (RNCP 38185)']));
+        remplir(tr, '§CCODE§', val(c.Code_bloc || c.Code_competence));
+        remplir(tr, '§CLIB§', val(c['Libellé du bloc (RNCP 38185)']
+                               || c['Libellé de la composante (RNCP 38185)']));
         var ind = val(c['Indicateurs du comité au niveau visé']);
         remplir(tr, '§CIND§', ind ? ind.split('\n').filter(function (x) { return x.trim(); })
           : b.texte('indicateur_absent', {}));
@@ -277,6 +301,7 @@
       if (annexe) ajouterAnnexe(doc, b, annexe);
       nettoyerJetonsRestants(doc);
       idsUniques(doc);
+      idsPermUniques(doc);
 
       var sortie = zipModele;
       sortie.file('word/document.xml', serialiser(doc));

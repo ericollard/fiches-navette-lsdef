@@ -8,7 +8,7 @@
 
   var W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   var W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
-  var VERSION = '1.0 du 2 décembre 2026';
+  var VERSION = '1.1 du 2 décembre 2026';
 
   /* Phrases de consigne du modèle : une case qui les porte encore n'a pas été remplie. */
   var CONSIGNES = ['Code(s) de la section 2', 'La tâche, le contexte', "Ce que l'étudiant rend",
@@ -36,7 +36,7 @@
       'Niveau visé', 'Statut', 'Remarque'],
     MCCC: ['ID_fiche', 'ID_epreuve', 'ID_UE', 'ID_EC', 'Coefficient de l EC', 'Type de contrôle',
       'Pourcentage EvC', 'Régime', 'Nombre d épreuves', 'Nature de l épreuve', 'Durée de l épreuve',
-      'Modalité décrite dans la fiche 2026-27', 'Destination', 'Provenance'],
+      'Modalité décrite dans la fiche 2026-27', 'Destination', 'Provenance', 'Précisions (fiche 2027)'],
     Seances: ['ID_fiche', 'ID_seance', 'ID_UE', 'Ordre', 'Type', 'Intitulé de la séance', 'Intervenant',
       'Extérieur', 'Institution', 'Courriel', 'Salle souhaitée ou lieu', 'Matériel particulier',
       'Destination', 'Provenance'],
@@ -134,9 +134,16 @@
       m = /<cp:category>([\s\S]*?)<\/cp:category>/.exec(r[1]); if (m) niveau = m[1];
       titre = titre.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
       var corps = els(doc, W, 'body')[0];
-      var blocs = Array.prototype.slice.call(corps.childNodes).filter(function (c) {
-        return c.namespaceURI === W && (c.localName === 'p' || c.localName === 'tbl');
-      });
+      /* Les zones de saisie de niveau bloc (contrôles de contenu) sont dépliées : leurs
+         paragraphes et tableaux prennent place dans le fil du document. */
+      var blocs = [];
+      (function deplier(n) {
+        Array.prototype.slice.call(n.childNodes).forEach(function (c) {
+          if (c.namespaceURI !== W) return;
+          if (c.localName === 'p' || c.localName === 'tbl') blocs.push(c);
+          else if (c.localName === 'sdt') enfants(c, 'sdtContent').forEach(deplier);
+        });
+      })(corps);
       return { doc: doc, titre: titre, niveau: niveau, blocs: blocs };
     });
   }
@@ -153,17 +160,23 @@
       else if (L[0].cellules.some(function (c) { return /^Code$/.test(norm(c.texte)); })) t.competences = L;
       else if (/^Situation/i.test(c0)) t.situations.push(L);
       else if (/^Coeff des EC/i.test(c0)) t.mccc = L;
+      else if (/^Type d'épreuve/i.test(c0)) t.evaluation = L;
       else if (/^N°/.test(c0)) t.seances = L;
       else if (/Nom\s*:/.test(tout) && /Date\s*:/.test(tout)) t.validation = L;
     });
     var paras = f.blocs.filter(function (b) { return b.localName === 'p'; });
     t.paragraphes = paras.map(function (p) {
       return { brut: els(p, W, 'p').length ? texteBloc(p) : texteParagraphe(p),
-               sansBarre: texteParagraphe(p, true) };
+               sansBarre: texteParagraphe(p, true), cases: cases(p) };
     });
     return t;
   }
 
+  /* Modèle 2027 de la Forge : deux cases, « non permis » puis « permis ». */
+  function lireIACases(c) {
+    if (c.length < 2 || c[0] === c[1]) return 'À renseigner';
+    return c[0] ? 'Non permis selon la charte de l UCA' : 'Permis selon la charte de l UCA';
+  }
   function lireIA(txt) {
     var s = norm(txt).toLowerCase();
     if (!s) return 'À renseigner';
@@ -279,21 +292,52 @@
       });
     });
 
+    /* Section 4, modèle 2027 de la Forge : cases à cocher et précisions */
+    x.modeleEvaluation = t.evaluation ? 'cases' : (t.mccc ? 'grille' : 'absente');
+    if (t.evaluation) {
+      var ligne = function (re) { for (var k = 0; k < t.evaluation.length; k++) if (re.test(norm(t.evaluation[k].a(0).texte))) return t.evaluation[k]; return null; };
+      var lt = ligne(/^Type d'épreuve/i), ln = ligne(/^Nature/i), lr = ligne(/^Remarques/i);
+      var dernier = function (l) { return l ? rempli(l.cellules[l.cellules.length - 1].texte) : ''; };
+      var types = lt ? ['EvC', 'EvT'].filter(function (n, k) { return lt.a(1).cases[k]; }) : [];
+      var natures = ln ? NATURES.filter(function (n, k) { return ln.a(1).cases[k]; }) : [];
+      var precisions = [['Type', dernier(lt)], ['Nature', dernier(ln)], ['Remarques', dernier(lr)]]
+        .filter(function (p) { return p[1]; }).map(function (p) { return p[0] + ' : ' + p[1]; }).join(' | ');
+      x.eval2027 = { types: types, natures: natures, precisions: precisions, autre: dernier(lr) || dernier(ln) };
+      if (types.length || natures.length || precisions) {
+        x.mccc.push({ 'Type de contrôle': types.join(' ; '), 'Régime': 'Évaluation initiale',
+          'Nature de l épreuve': natures.join(' ; '), 'Précisions (fiche 2027)': precisions });
+      }
+    }
+
     /* Point IA, sections 5 et fin */
     var P = t.paragraphes;
+    var caseIA = function (re) { return P.filter(function (p) { return re.test(p.brut) && p.cases.length >= 2; })[0]; };
+    var ensC = caseIA(/Dans les enseignements/i), evaC = caseIA(/Dans les évaluations/i);
     var ens = P.filter(function (p) { return /pour les enseignements/i.test(p.brut); })[0];
     var eva = P.filter(function (p) { return /pour les évaluations/i.test(p.brut); })[0];
-    x.ue['Usage de l IA dans les enseignements'] = lireIA(ens ? ens.sansBarre : '');
-    x.ue['Usage de l IA dans les évaluations'] = lireIA(eva ? eva.sansBarre : '');
-    var bloc = '', dedans = false;
+    x.ue['Usage de l IA dans les enseignements'] = ensC ? lireIACases(ensC.cases) : lireIA(ens ? ens.sansBarre : '');
+    x.ue['Usage de l IA dans les évaluations'] = evaC ? lireIACases(evaC.cases) : lireIA(eva ? eva.sansBarre : '');
+    var bloc = [], dedans = false, commune = false;
     P.forEach(function (p) {
-      if (/Indisponibilités des intervenants/i.test(p.brut)) dedans = true;
-      else if (/^Validation par/i.test(norm(p.brut))) dedans = false;
-      if (dedans) bloc += '\n' + p.brut;
+      if (/^Indisponibilités des intervenants/i.test(norm(p.brut))) {
+        dedans = true; commune = /Sorties, visites/i.test(p.brut);
+        bloc.push(p.brut.replace(/^[\s\S]*?Indisponibilités des intervenants\s*:?/i, '')
+          .replace(/^\s*Sorties, visites, événements prévus \(dates si connues\)/i, commune ? '' : '$&'));
+        return;
+      }
+      if (/^(Validation par|Annexe, pour information)/i.test(norm(p.brut))) dedans = false;
+      if (dedans) bloc.push(p.brut);
     });
-    var parties = bloc.split(/Sorties, visites, événements prévus \(dates si connues\)/i);
-    x.ue['Indisponibilités des intervenants'] = val((parties[0] || '').replace(/Indisponibilités des intervenants\s*:?/i, ''));
-    x.ue['Sorties, visites et événements'] = val(parties[1] || '');
+    if (commune) {
+      /* Modèle 2027 : une seule zone pour les indisponibilités et les sorties. */
+      x.ue['Indisponibilités des intervenants'] = val(bloc.join('\n'));
+      x.ue['Sorties, visites et événements'] = '';
+    } else {
+      var parties = bloc.join('\n').split(/Sorties, visites, événements prévus \(dates si connues\)/i);
+      x.ue['Indisponibilités des intervenants'] = val(parties[0] || '');
+      x.ue['Sorties, visites et événements'] = val(parties[1] || '');
+    }
+    x.validationPresente = !!t.validation;
 
     /* Section 5, séances */
     if (t.seances) t.seances.slice(1).forEach(function (l) {
@@ -355,13 +399,18 @@
     });
     if (!x.ue['Équipe pédagogique']) C('K4', 'Complétude', 'À vérifier', 'Équipe pédagogique non renseignée.', 'Retour à l’équipe');
     ['Usage de l IA dans les enseignements', 'Usage de l IA dans les évaluations'].forEach(function (k) {
-      if (x.ue[k] === 'À renseigner') C('K4', 'Complétude', 'À vérifier', 'Point IA, ' + (/enseignements/.test(k) ? 'enseignements' : 'évaluations') + ' : non tranché (la mention « est/n’est pas » est restée telle quelle).', 'Retour à l’équipe');
+      if (x.ue[k] === 'À renseigner') C('K4', 'Complétude', 'À vérifier', 'Point IA, ' + (/enseignements/.test(k) ? 'enseignements' : 'évaluations') + ' : ni « permis » ni « non permis » n’est indiqué.', 'Retour à l’équipe');
     });
 
     /* K5, MCCC */
-    if (!x.mccc.length) C('K5', 'MCCC', 'Bloquant', 'Grille des MCCC vide.', 'Retour à l’équipe');
+    if (x.modeleEvaluation === 'cases') {
+      var ev = x.eval2027;
+      if (!ev.types.length) C('K5', 'MCCC', 'Bloquant', 'Type d’épreuve non coché : contrôle continu ou contrôle terminal.', 'Retour à l’équipe');
+      if (!ev.natures.length) C('K5', 'MCCC', 'Bloquant', 'Nature des épreuves non cochée.', 'Retour à l’équipe');
+      if (ev.natures.indexOf('A') >= 0 && !ev.autre) C('K5', 'MCCC', 'À vérifier', 'Nature « Autre » cochée sans précision.', 'Retour à l’équipe');
+    } else if (!x.mccc.length) C('K5', 'MCCC', 'Bloquant', 'Grille des MCCC vide.', 'Retour à l’équipe');
     var vus = {};
-    x.mccc.forEach(function (e) {
+    if (x.modeleEvaluation === 'grille') x.mccc.forEach(function (e) {
       var cle = e['Type de contrôle'] + '|' + e['Pourcentage EvC'];
       if (!vus[cle]) {
         vus[cle] = 1;
@@ -385,7 +434,11 @@
     });
 
     /* K6, séances et volumes : une ligne par heure */
-    if (!x.seances.length) C('K6', 'Séances', 'Bloquant', 'Aucune séance renseignée en section 5.', 'Retour à l’équipe');
+    if (!x.seances.length) {
+      /* Le modèle 2027 ne demande la section 5 que pour les UE de N1. */
+      if (x.modeleEvaluation !== 'cases' || val(u['Niveau visé']) === 'N1')
+        C('K6', 'Séances', 'Bloquant', 'Aucune séance renseignée en section 5.', 'Retour à l’équipe');
+    }
     else {
       var nb = { CM: 0, TD: 0, TP: 0 }, autres = [];
       x.seances.forEach(function (s) { if (nb[s.Type] !== undefined) nb[s.Type]++; else autres.push(s.Ordre + ' « ' + (s.Type || 'vide') + ' »'); });
@@ -411,7 +464,7 @@
     });
 
     /* K8, validation */
-    if (!x.ue['Validation, nom'] || !x.ue['Validation, date'])
+    if (x.validationPresente && (!x.ue['Validation, nom'] || !x.ue['Validation, date']))
       C('K8', 'Validation', 'Bloquant', 'Validation de l’équipe incomplète : nom « ' + (x.ue['Validation, nom'] || 'vide') + ' », date « ' + (x.ue['Validation, date'] || 'vide') + ' ».', 'Retour à l’équipe');
 
     /* K9, cohérence didactique : décision humaine */
